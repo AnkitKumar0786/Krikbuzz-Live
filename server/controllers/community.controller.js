@@ -17,7 +17,7 @@ export async function sendChat(req, res) {
     }
     const status = await moderate(text);
     if (status === 422) return res.status(422).json({ message: "Message blocked by moderation." });
-    if (status !== 201) return res.status(503).json({ message: "Moderation unavailable. Try again." });
+    if (status !== 201) return res.status(503).json({ message: "Can't verify this message right now. Try “Great shot!” or send it later." });
 
     const { matchId, cycle } = req.match;
     if (!await Match.exists({ matchId, cycle })) {

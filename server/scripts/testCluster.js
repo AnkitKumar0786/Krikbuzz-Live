@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import WebSocket from "ws";
 import { setTimeout as wait } from "node:timers/promises";
 
-const urls = [
+const single = process.argv.includes("--single");
+const origin = (process.env.BASE_URL || "http://127.0.0.1:5000").replace(/\/$/, "");
+const urls = single ? [origin, origin] : [
   process.env.NODE_A || "http://127.0.0.1:5000",
   process.env.NODE_B || "http://127.0.0.1:5001",
 ];
@@ -42,8 +44,8 @@ function connect(i, since) {
   return state;
 }
 try {
-  const ready = await Promise.all([0, 1].map((i) => get(i, "/api/ready")));
-  assert.ok(ready.every((x) => x.redis === true));
+  const ready = await Promise.all((single ? [0] : [0, 1]).map((i) => get(i, "/api/ready")));
+  assert.ok(ready.every((x) => x.ready && (single || x.redis === true)));
   assert.equal(
     ready.filter((x) => x.leader).length,
     1,
@@ -111,7 +113,7 @@ try {
     stored.balls.slice(0, 3).map((b) => [b.seq, b.event, b.score]),
   );
   console.log(
-    "PASS ordered replay on a different instance followed by live delivery",
+    single ? "PASS ordered replay on the public endpoint" : "PASS ordered replay on a different instance followed by live delivery",
   );
 } finally {
   for (const f of sockets) f.ws.terminate();

@@ -2,7 +2,11 @@
 
 Follow a simulated India–Australia T20 on your phone. Watch the score change ball by ball, predict the next over, ask who is bowling and compare your picks with other fans. If the connection drops, the match keeps moving and the browser catches up when it reconnects.
 
-**Demo match** `demo` · **Default interval** 2.5 seconds · 
+**[Open Krikbuzz Live](https://krikbuzz-live-fawn-nu.vercel.app)** · [API health](https://krikbuzz-live-api-4n4u.onrender.com/api/health) · [Readiness](https://krikbuzz-live-api-4n4u.onrender.com/api/ready) · [Match snapshot](https://krikbuzz-live-api-4n4u.onrender.com/api/matches/demo)
+
+Demo match `demo` · Target interval 2.5 seconds · Public guest access
+
+The free Render service can sleep while idle. A cold visit may take a minute. Simulation pauses during sleep and continues from the saved match when the server restarts. Continuous uptime is unverified.
 
 [Quick start](#quick-start) · [Test logins](#test-logins) · [Features](#feature-status) · [API](#api-contract) · [Tests](#testing) · [AI usage log](#ai-usage-log) · [Architecture](ARCHITECTURE.md)
 
@@ -47,7 +51,7 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 | `PORT`, `CLIENT_URL` | Local API port 5000 and the exact client origin, including scheme and port. Use the public HTTPS origin after deployment. |
 | `SERVE_CLIENT` | Keep false during Vite development. Set true to serve the production build from Express. |
 | `BALL_INTERVAL_MS` | 2500 by default. Keep enough margin below the three-second limit for database and scheduling latency. |
-| `GEMINI_API_KEY`, `GEMINI_MODEL` | Set a private key and an available model for Gemini features. Without a working provider, ordinary chat returns 503. |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | Set a private key and an available model for Gemini features. During an outage the local classifier can approve familiar cricket chat. Uncertain messages stay unpublished. |
 | `REDIS_URL`, `REDIS_PREFIX`, `REQUIRE_REDIS` | Leave URL empty and require flag false for one local server. Share the URL and prefix and set the flag true for multiple servers. |
 | `VAPID_SUBJECT`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Optional Web Push settings. Use one stable key pair across deployments. |
 | `PUSH_DEBUG`, `DNS_SERVERS` | Enable push diagnostics temporarily. Leave the DNS override unset unless required by your network. |
@@ -94,11 +98,13 @@ No shared account is preloaded. For judges requiring an existing login, create a
 | Commentary and recaps | Asynchronous selection of factual commentary and an innings summary with three highlights. Local fallback during model failure. |
 | Multi-instance | Redis broadcasts and shared quotas tested with two local Node processes. |
 | Offline PWA | Cached application shell and timestamped public score. A first online visit is required. |
-| Wicket alerts | In-page banner and optional browser Web Push. Physical device delivery is unverified. |
+| Wicket alerts | Optional browser Web Push and in-page banner require sign-in and opt-in. Physical device delivery is unverified. |
 
 ### Wicket alerts
 
 For a new installation with no VAPID settings, run `node scripts/setupPush.js contact@example.com` inside `server/` with your own contact address, then restart. Existing installations should reuse their keys. Use the production build on localhost or HTTPS in a regular browser profile. Sign in, enable alerts, allow notifications and select **Test notifications**. Check the operating system's notification settings too.
+
+The banner is off for guests and signed-in fans by default. Opt in separately in each new session. Explicit sign-out clears consent and requests device unsubscription. Background delivery can continue after closing a tab until sign-out, unsubscription or the registered token expiry. Old unowned registrations are excluded. Fans can always see wickets in the delivery feed.
 
 The contact email identifies the application to push services. No email is sent. A log with `accepted: 1` means one provider accepted a push request. Actual display requires a working subscription, service worker and device permissions.
 
@@ -144,17 +150,32 @@ npm test --prefix server
 npm run build --prefix client
 ```
 
-The first command runs cricket arithmetic followed by the eleven checks in `runChecks21.js`. For integration tests, change into `server/` and use a disposable database.
+The first command runs cricket arithmetic followed by the twelve checks in `runChecks21.js`. For integration tests, change into `server/` and use a disposable database.
 
 | Command inside server | Purpose |
 | --- | --- |
 | `node scripts/testContract21.js` | Read-only API checks against a running server. Set `BASE_URL` to test a deployed origin. |
-| `node scripts/testContract21.js --write` | Creates test accounts and predictions. Add `--ai` for live moderation or `--admin` with private `TEST_ADMIN_TOKEN` to advance the match. |
+| `node scripts/testContract21.js --write` | Creates test accounts and predictions. Add `--ai` to exercise chat acceptance and rejection with the current moderation path or `--admin` with private `TEST_ADMIN_TOKEN` to advance the match. |
 | `node scripts/testPredictionDB.js` | Tests concurrent predictions and settlement on a replica set. |
 | `node scripts/testRedisQuota.js` | Tests Pub/Sub and shared quotas with `REDIS_URL`. |
 | `node scripts/testCluster.js` | Measures 50 clients over five balls and reconnects on the peer. Defaults to ports 5000 and 5001. Override `NODE_A` and `NODE_B` with HTTP origins. |
 
 For two instances, run `docker compose -f compose.redis.yml up -d` inside `server/`, set `REDIS_URL=redis://127.0.0.1:6379` and `REQUIRE_REDIS=true`, then start both processes with the same database and secrets. In separate PowerShell terminals inside `server/` use `npm start` and `$env:PORT=5001; npm start`. In Bash use `PORT=5001 npm start` for the second process.
+
+### Public deployment check
+
+In PowerShell, from the repository root, warm up [readiness](https://krikbuzz-live-api-4n4u.onrender.com/api/ready) first. Use a synchronized clock for the latency measurement. The second command group below opens 50 clients against this one endpoint. Run it only on a service you operate.
+
+```powershell
+$env:BASE_URL = "https://krikbuzz-live-api-4n4u.onrender.com"
+Push-Location server
+node scripts/testContract21.js
+node scripts/testCluster.js --single
+Pop-Location
+Remove-Item Env:BASE_URL
+```
+
+The original live deployment delivered all 250 sampled messages across 50 clients. The observed p95 was 375 ms, maximum 376 ms and largest delivery interval 2.697 seconds. Replay restored sequences 2179–2182 after disconnecting at 2178. These results describe one warm run before the AI and notification update. Repeat after deployment. The two-instance test is separate.
 
 ### Browser tests
 
@@ -177,14 +198,30 @@ python offline20.py
 | Use | Input and decision | Validation |
 | --- | --- | --- |
 | Development assistance | ChatGPT and Codex assisted with implementation, debugging, test scenarios, documentation and deployment preparation. | Automated checks cover deterministic behavior, browser flows and two-server recovery. Live services need separate validation. |
-| Gemini commentary | One stored delivery and three server-formatted sentences. The model chooses an index. | Only indices 0–2 are accepted. A timeout uses a factual fallback. |
+| Gemini commentary | One stored delivery and three server-formatted sentences. The model chooses an index once per outcome type. The worker reuses that choice for up to 24 hours and renders each new ball from fresh facts. | Only indices 0–2 are accepted. A timeout uses a factual fallback. |
 | Gemini Ask | Known questions use direct lookups. Other questions can be matched to a server-built fact key. | Only an existing key can select answer text. Missing facts and invalid responses produce a refusal. |
-| Gemini moderation | The submitted chat text is classified before persistence. | ALLOW saves, BLOCK or a safety rejection returns 422, and unavailable moderation returns 503. |
+| Gemini moderation | The submitted chat text is classified before persistence. | Explicit rejection returns 422. During outages a small local Naive Bayes model checks familiar messages. Unknown or uncertain text returns 503. |
 | Gemini recaps | Completed innings facts supply candidate summaries and highlights. | The server validates selections and can build a local recap. |
 
 Questions and chat may be sent to the configured AI provider. Avoid entering personal or sensitive data. Live Gemini responses and physical push delivery were outside the local benchmark.
 
+### Free-tier behavior
+
+A rolling limit of 12 requests per minute applies across all Gemini operations. Separate 24-hour caps reserve 250 calls for moderation, 80 for Ask, 96 for recaps and 24 for commentary. Redis shares these counters across nodes. A Redis restart or an in-memory process restart can reset counters. Other projects using the same credentials may also consume quota. A 429 pauses provider calls for at least five minutes. The service logs HTTP status codes without prompts or keys.
+
+Each delivery still gets a line. Check `commentaryStatus` in the history endpoint. `GENERATED` is a fresh model choice, `CACHED` is a reused model style, `FALLBACK` uses a factual local template and `PENDING` awaits processing. This free deployment cannot guarantee a new LLM invocation per ball. A direct Ask response does not prove provider availability.
+
 ## Deployment
+
+### Public split deployment
+
+| Service | Configuration |
+| --- | --- |
+| Vercel | Root `client`, Vite, `npm ci`, `npm run build`, output `dist`, `VITE_API_ORIGIN=https://krikbuzz-live-api-4n4u.onrender.com` |
+| Render | Root `server`, Node 24, `npm ci`, `npm start`, `SERVE_CLIENT=false`, `CLIENT_URL=https://krikbuzz-live-fawn-nu.vercel.app`, health path `/api/ready` |
+| Atlas and Key Value | Private production database URI, internal Redis URL and shared prefix in Render environment variables. Keep all credentials outside Git. |
+
+### Alternative single-origin setup
 
 Use one continuously running Node web service with WebSocket upgrades and HTTPS. Configure secrets in the host dashboard. Leave the root directory at the repository root and let the host supply `PORT`.
 

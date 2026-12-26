@@ -4,6 +4,27 @@ import { api, base } from "./api";
 import { worker } from "./offline";
 
 const path = base + "/push";
+const consent = "krikbuzz:alerts:user";
+const optedIn = user => Boolean(user?.id && sessionStorage.token &&
+  sessionStorage.getItem(consent) === String(user.id));
+
+// Unsubscribe at the browser even if the API is unreachable on sign-out.
+export async function stopAlerts() {
+  if (!sessionStorage.getItem(consent)) return;
+  sessionStorage.removeItem(consent);
+  window.dispatchEvent(new Event("alerts-off"));
+  try {
+    const r = await worker;
+    const sub = await r?.pushManager?.getSubscription();
+    if (sub) {
+      void api(path + "/unsubscribe", sub.toJSON()).catch(() => {});
+      await sub.unsubscribe();
+    }
+    for (const item of await r?.getNotifications?.() ?? []) {
+      if (item.tag?.startsWith("krikbuzz-")) item.close();
+    }
+  } catch { /* Server expires the registration with its session. */ }
+}
 
 function bytes(text) {
   const b64 = text.replace(/-/g, "+").replace(/_/g, "/");
@@ -13,7 +34,7 @@ function bytes(text) {
   );
 }
 
-function WicketBanner() {
+function WicketBanner({ user }) {
 
   const [ball, show] = useState(null);
 
@@ -21,6 +42,7 @@ function WicketBanner() {
     let timer;
 
     const receive = ({ detail }) => {
+      if (!optedIn(user) || Notification.permission !== "granted") return;
       clearTimeout(timer);
       show(detail);
       timer = setTimeout(() => show(null), 8000);
@@ -31,7 +53,7 @@ function WicketBanner() {
       clearTimeout(timer);
       window.removeEventListener("krikbuzz-wicket", receive);
     };
-  }, []);
+  }, [user?.id]);
 
   if (!ball) return null;
   
@@ -63,14 +85,18 @@ export function Alerts({ user, login, saved }) {
   const [onlineKey, setOnlineKey] = useState(false);
 
   useEffect(() => {
+    const off = () => { setSub(null); setOnlineKey(false); setReceipt(""); };
+    window.addEventListener("alerts-off", off);
     const receive = (e) => {
-      if (e.data?.type === "push-receipt")
+      if (optedIn(user) && e.data?.type === "push-receipt")
         setReceipt(e.data.text + " " + new Date().toLocaleTimeString());
     };
     navigator.serviceWorker?.addEventListener("message", receive);
-    return () =>
+    return () => {
+      window.removeEventListener("alerts-off", off);
       navigator.serviceWorker?.removeEventListener("message", receive);
-  }, []);
+    };
+  }, [user?.id]);
 
   useEffect(() => {
     let active = true;
@@ -81,7 +107,11 @@ export function Alerts({ user, login, saved }) {
       if (!active) return;
 
       setReg(r);
-      if (r?.getNotifications) {
+      if (!user) {
+        setNote("Sign in and choose Get browser alerts to receive wickets.");
+        return;
+      }
+      if (optedIn(user) && r?.getNotifications) {
         r.getNotifications()
           .then((items) => {
             const latest = items
@@ -117,7 +147,7 @@ export function Alerts({ user, login, saved }) {
       const existing = await r.pushManager.getSubscription();
       if (!active) return;
 
-      setSub(existing);
+      setSub(optedIn(user) ? existing : null);
       const { publicKey } = await api(path);
 
       if (!active) return;
@@ -137,8 +167,8 @@ export function Alerts({ user, login, saved }) {
         return;
       }
 
-      if (!existing) {
-        setNote("Browser alerts continue after sign-out. No emails are sent.");
+      if (!existing || !optedIn(user)) {
+        setNote("Wicket alerts are off. Sign-out turns them off again.");
         return;
       }
 
@@ -154,12 +184,7 @@ export function Alerts({ user, login, saved }) {
         return;
       }
 
-      if (!user) {
-        setNote(
-          "Browser subscribed. Sign in to verify the server registration.",
-        );
-        return;
-      }
+
       
       const result = await api(path + "/status", existing.toJSON());
       if (!active) return;
@@ -185,8 +210,11 @@ export function Alerts({ user, login, saved }) {
     setBusy(true);
     setReceipt("");
     let created;
+    const token = sessionStorage.token;
     try {
       if (sub) {
+        sessionStorage.removeItem(consent);
+        setOnlineKey(false);
         const removal = api(path + "/unsubscribe", sub.toJSON()).catch(
           () => null,
         );
@@ -202,11 +230,16 @@ export function Alerts({ user, login, saved }) {
       } else {
         if ((await Notification.requestPermission()) !== "granted")
           throw Error("Enable notifications in site permissions.");
+        const previous = await reg.pushManager.getSubscription();
+        if (previous) await previous.unsubscribe();
+        if (!token || token !== sessionStorage.token) throw Error("Sign in again.");
         created = await reg.pushManager.subscribe({
           userVisibleOnly: true,
           applicationServerKey: bytes(key),
         });
         await api(path + "/subscribe", created.toJSON());
+        if (token !== sessionStorage.token) throw Error("Sign in again.");
+        sessionStorage.setItem(consent, String(user.id));
         setSub(created);
         setOnlineKey(true);
         setNote(
@@ -261,7 +294,7 @@ export function Alerts({ user, login, saved }) {
   }
   return (
     <>
-      <WicketBanner />
+      {optedIn(user) && sub && onlineKey && <WicketBanner user={user} />}
       <div className="tools20">
         <span>
           {reg && saved
@@ -272,7 +305,7 @@ export function Alerts({ user, login, saved }) {
         </span>
         <button
           aria-pressed={Boolean(sub)}
-          disabled={busy || !reg?.pushManager || (!sub && !key)}
+          disabled={busy || (!!user && (!reg?.pushManager || (!sub && !key)))}
           onClick={toggle}
         >
           {busy
@@ -283,7 +316,7 @@ export function Alerts({ user, login, saved }) {
         </button>
         <small role="status">{note}</small>
         {receipt && <small role="status">{receipt}</small>}
-        {reg && "Notification" in window && (
+        {optedIn(user) && onlineKey && reg && "Notification" in window && (
           <details style={{ width: "100%" }}>
             <summary style={{ cursor: "pointer", padding: "8px 0" }}>
               Test notifications

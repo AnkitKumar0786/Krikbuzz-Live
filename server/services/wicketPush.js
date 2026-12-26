@@ -7,6 +7,8 @@ const subSchema = new mongoose.Schema(
   {
     endpoint: { type: String, required: true, unique: true },
     keys: { auth: String, p256dh: String },
+    userId: mongoose.Schema.Types.ObjectId,
+    validUntil: Date,
   },
   { timestamps: true },
 );
@@ -95,7 +97,7 @@ export async function installPush(app) {
         .status(400)
         .json({ message: "Unsupported or invalid push subscription." });
     try {
-      await fn(device, res);
+      await fn(device, res, req);
     } catch {
       res
         .status(503)
@@ -106,19 +108,20 @@ export async function installPush(app) {
     base + "/subscribe",
     protect,
     limit,
-    handler(async (device, res) => {
+    handler(async (device, res, req) => {
       if (!enabled())
         return res.status(503).json({ message: "Push is not configured." });
       await Device.updateOne(
         { endpoint: device.endpoint },
-        { $set: device },
+        { $set: { ...device, userId: req.user._id, validUntil: req.sessionExpires } },
         { upsert: true },
       );
       res.json({ subscribed: true });
     }),
   );
   // Never broadcast a test. Verify both browser keys against the saved device.
-  const exact = (d) => ({
+  const exact = (d, req) => ({
+    userId: req.user._id, validUntil: { $gt: new Date() },
     endpoint: d.endpoint,
     "keys.auth": d.keys.auth,
     "keys.p256dh": d.keys.p256dh,
@@ -127,20 +130,20 @@ export async function installPush(app) {
     base + "/status",
     protect,
     limit,
-    handler(async (d, res) => {
-      res.json({ registered: Boolean(await Device.exists(exact(d))) });
+    handler(async (d, res, req) => {
+      res.json({ registered: Boolean(await Device.exists(exact(d, req))) });
     }),
   );
   app.post(
     base + "/test",
     protect,
     sharedLimit("push-test", 3, 60000),
-    handler(async (d, res) => {
+    handler(async (d, res, req) => {
       if (!enabled())
         return res
           .status(503)
           .json({ message: "Push keys missing on this instance." });
-      if (!(await Device.exists(exact(d))))
+      if (!(await Device.exists(exact(d, req))))
         return res
           .status(409)
           .json({ message: "Subscription missing. Turn alerts off, then on." });
@@ -237,7 +240,7 @@ export async function drainOne(send = webpush.sendNotification.bind(webpush)) {
   if (!job) return false;
   let sent = 0,
     failed = 0;
-  const devices = Device.find({ createdAt: { $lte: job.createdAt } })
+  const devices = Device.find({ userId: { $exists: true }, validUntil: { $gt: new Date() }, createdAt: { $lte: job.createdAt } })
     .lean()
     .cursor();
   async function deliver(d) {

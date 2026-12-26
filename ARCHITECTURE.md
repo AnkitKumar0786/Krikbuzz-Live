@@ -12,7 +12,7 @@ The system has one continuously simulated match, `demo`. Every fan should see th
 
 ```mermaid
 flowchart TD
-    Fan["React client and service worker"] -->|HTTPS and WSS| Edge["Public origin"]
+    Fan["Vercel · React client and service worker"] -->|HTTPS and WSS| Edge["Render API and WebSocket endpoint"]
     Edge --> A["Express and ws · A"]
     Edge --> B["Express and ws · B"]
     A <--> R["Redis events and quotas"]
@@ -28,7 +28,7 @@ flowchart TD
     Push --> Fan
 ```
 
-Each node runs [server.js](server/server.js) and can accept HTTP and WebSocket traffic. A single node works without Redis. In a cluster, both nodes share a database, Redis namespace, JWT signing secret and optional VAPID keys. The elected leader is a role held by a running Node process. The diagram separates its responsibilities for clarity.
+The submitted setup uses a single Render service. The diagram shows the two-process configuration tested locally. Each node runs [server.js](server/server.js) and can accept HTTP and WebSocket traffic. A single node works without Redis. In a cluster, both nodes share a database, Redis namespace, JWT signing secret and optional VAPID keys. The elected leader is a role held by a running Node process. The diagram separates its responsibilities for clarity.
 
 | Responsibility | Start reading here |
 | --- | --- |
@@ -121,9 +121,17 @@ For an eight-run over the actual bucket is `6-10`. A matching pick earns 10 and 
 | [Commentary](server/services/commentary.service.js) | Select one of three strings derived from that ball, using a zero-based index. | Invalid selection or timeout uses the first factual line. No delay to ball publication. |
 | [Ask](server/services/ask.service.js) and [history](server/services/history.service.js) | Known patterns use direct calculations. For other supported questions the model can select a key in a computed fact map. | Unavailable facts and unknown keys return a refusal. A valid but irrelevant key can still answer the wrong question. |
 | [Recaps](server/services/recap.service.js) | Pick one lead and three distinct highlights from the completed innings. | Invalid or missing choices use local selections. |
-| [Moderation](server/services/gemini.service.js) | Classify a message as ALLOW or BLOCK before storage. | A blocked message receives 422. An unavailable or unrecognized verdict returns 503. |
+| [Moderation](server/services/gemini.service.js) | Classify a message as ALLOW or BLOCK before storage. | A blocked message receives 422. During an outage a local classifier checks familiar messages. Uncertain text returns 503. |
 
 For **Who is bowling right now?**, the server resolves `currentBowlerId` against the current innings bowling stats. The last ball's bowler can be different immediately after an over. For **What happened on ball 0.1?**, the history service uses stored delivery data. The server controls the numbers in both answers.
+
+### How Gemini capacity is shared
+
+[AI budget](server/services/aiBudget.js) reserves each attempt before dispatch. One Redis script checks both the rolling minute and the task-specific 24-hour counter using Redis time. The minute ceiling is 12 requests. Chat, Ask, recaps and commentary have separate daily maxima of 250, 80, 96 and 24. Counters are process-local in standalone mode. The limiter is a best-effort application budget. A provider rejection overrides it. HTTP 429 creates a shared pause of at least five minutes.
+
+The commentary worker keeps just the selected style index per event type in memory. For example, two fours by different players can use the same wording pattern. Each uses its own batter, bowler and score. No previous sentence is copied. The cache expires after 24 hours and errors delay retries for that event. The trade-off is less variety in return for preserving capacity for interactive features. Local templates continue during outages.
+
+[Local moderation](server/services/localModeration.js) normalizes input and rejects explicit abuse and spam before Gemini. Provider blocks and safety refusals are final. On an error or invalid verdict, a small multinomial Naive Bayes classifier trained on synthetic examples can approve familiar English and transliterated cricket phrases. Vocabulary checks limit what can pass. It can misclassify context and refuse benign unfamiliar language. Uncertain requests never reach storage or WebSocket publication.
 
 ### Identity and quotas
 
@@ -135,7 +143,7 @@ Chat allows five attempts per fan in ten seconds. Ask allows ten per IP per minu
 
 The Vite build generates a versioned service worker and shell asset list. The browser stores a separate public match snapshot, up to six recent deliveries and a save time in local storage. The offline view can display stale data with a timestamp. Authenticated API responses and chat are excluded from the shell cache. Browser storage can be cleared or unavailable, so first-time offline visitors have no saved match.
 
-A fresh socket wicket can trigger an in-page banner. Web Push is a separate path through a stored subscription, VAPID-authenticated request and browser service worker. A push provider's acceptance confirms only the handoff. Permissions, device settings and worker failures can still prevent display. A worker crash after claiming a job can lose that alert.
+A fresh socket wicket can trigger an in-page banner only with a signed-in fan, explicit session consent, a verified subscription and browser permission. Push records are scoped to the fan and expire with the registering token. Legacy devices without expiry are excluded from delivery. Sign-out stops the banner immediately and attempts both local and server unsubscription. Web Push is a separate path through a stored subscription, VAPID-authenticated request and browser service worker. A push provider's acceptance confirms only the handoff. Permissions, device settings and worker failures can still prevent display. A worker crash after claiming a job can lose that alert.
 
 ## What changes at 100,000 fans?
 

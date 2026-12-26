@@ -23,8 +23,8 @@ assert.equal(request("a"), 200);
 const fail = async () => { throw Error("timeout"); };
 assert.equal(await moderate("test", async () => "ALLOW"), 201);
 assert.equal(await moderate("test", async () => "BLOCK"), 422);
-assert.equal(await moderate("test", fail), 503);
-assert.equal(await moderate("test", async () => "unknown"), 503);
+assert.equal(await moderate("unrecognized phrase", fail), 503);
+assert.equal(await moderate("unrecognized phrase", async () => "unknown"), 503);
 
 const match = { matchId:"demo", cycle:1, lastSeq:0, legalBalls:45, runs:65, wickets:2,
     currentInnings:2, status:"LIVE", maxOvers:20, extras:1, target:151, battingTeam:"IND",

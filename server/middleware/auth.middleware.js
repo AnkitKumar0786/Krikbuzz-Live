@@ -41,11 +41,12 @@ export const protect = async (req, res, next) => {
 
         if (!user) {
             return res.status(401).json({
-                message: "User no longer exits"
+                message: "User no longer exists"
             });
         }
 
         req.user = user;
+        req.sessionExpires = new Date(decoded.exp * 1000);
         next();
     } catch (error) {
         if (error.name === "TokenExpiredError") {

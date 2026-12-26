@@ -1,5 +1,5 @@
 import { readSaved, savePublicScore } from "./offline";
-import { Alerts } from "./Alerts";
+import { Alerts, stopAlerts } from "./Alerts";
 import "./offline.css";
 import React, { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -525,7 +525,29 @@ function App() {
   }, [m, balls, status]);
   const login = () => setAuth(true);
   useEffect(() => {
-    const expired = () => setUser(null);
+    if (!user) return;
+    // The API verifies the JWT. This timer only clears local UI on expiry.
+    const token = sessionStorage.token;
+    try {
+      const data = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+      const until = JSON.parse(atob(data)).exp * 1000;
+      if (!Number.isFinite(until)) return;
+      let timer;
+      const check = () => {
+        if (sessionStorage.token !== token) return;
+        if (Date.now() < until) {
+          timer = setTimeout(check, Math.min(2e9, until - Date.now()));
+        } else {
+          sessionStorage.removeItem("token");
+          window.dispatchEvent(new Event("expired"));
+        }
+      };
+      check();
+      return () => clearTimeout(timer);
+    } catch { /* Auth responses still control access. */ }
+  }, [user]);
+  useEffect(() => {
+    const expired = () => { void stopAlerts(); setUser(null); };
     window.addEventListener("expired", expired);
     if (sessionStorage.token)
       api("/auth/me")
@@ -551,6 +573,7 @@ function App() {
             <button
               title={user.name}
               onClick={() => {
+                void stopAlerts();
                 sessionStorage.removeItem("token");
                 setUser(null);
               }}
@@ -586,7 +609,9 @@ function App() {
               <p>
                 {m || saved
                   ? "Live updates and interactions resume when connected."
-                  : "Open the match online once to save it on this device."}
+                  : online
+                    ? "The free server may be waking up. We’ll retry automatically."
+                    : "Open the match online once to save it on this device."}
               </p>
               {online && <button onClick={retry}>Retry</button>}
             </div>
@@ -604,11 +629,11 @@ function App() {
             )}
           </>
         ) : !m ? (
-          <p role="status">Loading match…</p>
+          <p role="status">Connecting to the match… The first visit can take a minute.</p>
         ) : (
           <>
             <Score m={m} balls={balls} />
-            <Alerts user={user} login={login} saved={saved} />
+            <Alerts key={user?.id ?? "guest"} user={user} login={login} saved={saved} />
             <div className={"grid " + (tab === "Feed" ? "feed" : "")}>
               <div>
                 <nav id="views" aria-label="Match views">

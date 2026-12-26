@@ -1,4 +1,7 @@
-export async function generate( instruction, data, timeout = 4500) {
+import { reserve, pause } from "./aiBudget.js";
+import { clearlyUnsafe, localVerdict } from "./localModeration.js";
+
+export async function generate(instruction, data, timeout = 4500, kind = "ask") {
 
     const key = process.env.GEMINI_API_KEY;
 
@@ -8,6 +11,7 @@ export async function generate( instruction, data, timeout = 4500) {
         );
     }
 
+    if (!await reserve(kind)) throw Error("Gemini budget reserved or cooling down");
     const model =process.env.GEMINI_MODEL ||"gemini-3.1-flash-lite";
 
     const url =
@@ -48,13 +52,18 @@ export async function generate( instruction, data, timeout = 4500) {
                 temperature: 0
             }
         })
+    }).catch(error => {
+        console.warn("Gemini", kind, error.name);
+        throw error;
     });
 
-
     if (!response.ok) {
-        throw new Error(
-            "Gemini HTTP " + response.status
-        );
+        console.warn("Gemini", kind, "HTTP", response.status);
+        if ([429, 401, 403, 404, 400].includes(response.status)) {
+            const retry = Number(response.headers?.get?.("retry-after")) || 0;
+            await pause(Math.max(300000, Math.min(86400000, retry * 1000)));
+        }
+        throw Error("Gemini HTTP " + response.status);
     }
 
     const body = await response.json();
@@ -87,6 +96,7 @@ export async function generate( instruction, data, timeout = 4500) {
 }
 
 export async function moderate(text,ai = generate) {
+    if (clearlyUnsafe(text)) return 422;
 
     try {
         const verdict = await ai(
@@ -96,7 +106,7 @@ export async function moderate(text,ai = generate) {
             "sexual insults and spam. " +
             "Allow respectful criticism and ordinary " +
             "cricket banter. Reply only ALLOW or BLOCK.",
-            { text }
+            { text }, 3500, "chat"
         );
 
         if (verdict === "ALLOW") {
@@ -113,5 +123,8 @@ export async function moderate(text,ai = generate) {
         }
     }
 
+    const local = localVerdict(text);
+    if (local === "ALLOW") return 201;
+    if (local === "BLOCK") return 422;
     return 503;
 }

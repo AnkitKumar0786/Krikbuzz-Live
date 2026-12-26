@@ -9,7 +9,7 @@ export async function api(path, body) {
 
   const res = await fetch(origin + "/api" + path, {
     method: body ? "POST" : "GET",
-    signal: AbortSignal.timeout(12000),
+    signal: AbortSignal.timeout(path === base && !body ? 75000 : 12000),
     headers: {
       ...(body && { "Content-Type": "application/json" }),
       ...(token && { Authorization: "Bearer " + token }),

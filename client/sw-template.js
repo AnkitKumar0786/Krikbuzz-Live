@@ -2,7 +2,7 @@
 const version = "krikbuzz-shell-" + __BUILD__;
 const assets = __ASSETS__;
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(version).then((cache) => cache.addAll(assets)));
+  event.waitUntil(caches.open(version).then((cache) => cache.addAll(assets)).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (event) => {
   event.waitUntil(

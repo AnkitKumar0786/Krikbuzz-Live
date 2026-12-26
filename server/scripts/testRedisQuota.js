@@ -1,3 +1,4 @@
+import { reserve, useAiBus } from "../services/aiBudget.js";
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -42,6 +43,13 @@ try {
     assert.equal(results.filter((code) => code === 429).length, 3);
     assert.equal(await attempt(a, limiter, "other"), 200);
   }
+  const slots = await Promise.all(Array.from({length: 18}, (_,i) => {
+    useAiBus(i % 2 ? a : b);
+    return reserve("chat");
+  }));
+  assert.equal(slots.filter(Boolean).length,12);
+  useAiBus(null);
+  console.log("PASS shared Gemini minute budget");
   console.log(
     "PASS Pub/Sub, no self-echo, concurrent shared chat and Ask quotas, separate identities",
   );

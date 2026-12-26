@@ -12,6 +12,7 @@ const cases = [
   "testStep18",
   "testPush20",
   "testWorker21",
+  "testFreeTier",
 ];
 let failures = 0;
 for (const name of cases) {

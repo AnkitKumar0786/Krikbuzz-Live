@@ -189,6 +189,7 @@ const ballSchema = new mongoose.Schema(
             enum: [
                 "PENDING",
                 "GENERATED",
+                "CACHED",
                 "FAILED",
                 "FALLBACK"
             ],

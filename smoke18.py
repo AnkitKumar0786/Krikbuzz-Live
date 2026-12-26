@@ -16,7 +16,7 @@ def handle(r):
     if path=="predictions":
         assert r.request.headers["authorization"]=="Bearer test"
         assert r.request.post_data_json==dict(innings=1,over=2,cycle=1,bucket="6-10")
-    r.fulfill(json={"push":dict(publicKey=None),"recaps":dict(recaps=[]),"demo":dict(match=match),"balls":dict(balls=[]),"chat":dict(messages=[]),
+    r.fulfill(json={"push":dict(publicKey="AQID"),"subscribe":dict(subscribed=True),"unsubscribe":dict(subscribed=False),"recaps":dict(recaps=[]),"demo":dict(match=match),"balls":dict(balls=[]),"chat":dict(messages=[]),
         "leaderboard":dict(cycle=1,leaderboard=[]),"login":dict(user=dict(id="1",name="Fan"),token="test"),
         "ask":dict(answer="Starc is bowling over 1." if path=="ask" and r.request.post_data_json["question"]=="Who is bowling right now?" else "India have five runs."),"predictions":dict(prediction={})}[path])
 with sync_playwright() as pw:
@@ -24,7 +24,18 @@ with sync_playwright() as pw:
     for width in (320,390,1280):
         sockets=[]; errors=[]
         p=browser.new_page(viewport=dict(width=width,height=820))
-        p.set_default_timeout(5000)
+        p.set_default_timeout(9000)
+        p.add_init_script("""
+        window.fakeSub = null;
+        Object.defineProperty(window,'Notification',{value:{permission:"granted",requestPermission:async()=>"granted"}});
+        Object.defineProperty(navigator,"serviceWorker",{value:{
+            addEventListener(){}, removeEventListener(){}, register:async()=>{},
+            ready:Promise.resolve({pushManager:{
+                getSubscription:async()=>window.fakeSub,
+                subscribe:async()=>window.fakeSub={toJSON(){return {endpoint:"mock"}},unsubscribe:async()=>{window.fakeSub=null;return true}}
+            }})
+        }});
+        """)
         p.on('pageerror',lambda e: errors.append(str(e)))
         p.route("**/api/**",handle)
         p.route_web_socket("**/ws?*",lambda ws:sockets.append(ws))
@@ -35,6 +46,12 @@ with sync_playwright() as pw:
         send(ball)
         p.get_by_text("1/0",exact=True).first.wait_for()
         assert "Runs in over 2" in p.inner_text("body")
+        def mock_wicket():
+            p.evaluate("""window.dispatchEvent(new CustomEvent("krikbuzz-wicket", {detail:{
+                seq:999,battingTeam:"IND",score:{runs:9,wickets:1},batsman:"Rohit",bowler:"Starc"}}))""")
+            p.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+            assert not p.locator(".wicket-banner").count()
+        mock_wicket()
         click("Sign in")
         p.get_by_label("Email").fill("fan@example.com")
         p.get_by_label("Password").fill("test1234")
@@ -71,7 +88,9 @@ with sync_playwright() as pw:
         click("Ask")
         p.get_by_text("India have five runs.").wait_for()
         assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
-        # Test while the Ask tab is open. No OS permission is needed.
+        mock_wicket()
+        click("Get browser alerts")
+        p.get_by_text("Wicket alerts enabled on this device.").wait_for()
         wicket=dict(ball,seq=3,deliveryInOver=3,event="WICKET",isWicket=True,isLegal=True,runs=0,totalRuns=0,extras=0,
                     score=dict(score,runs=5,wickets=1,legalBalls=2,overs="0.2",runRate=15),
                     createdAt=datetime.now(timezone.utc).isoformat(timespec="milliseconds"))
@@ -83,6 +102,15 @@ with sync_playwright() as pw:
         send(dict(wicket,seq=4,createdAt="2001-01-01T00:00:00Z",score=dict(score,runs=5,wickets=2,legalBalls=3,overs="0.3",runRate=10)))
         p.get_by_text("5/2",exact=True).first.wait_for()
         assert not p.locator(".wicket-banner").count()
+        click("Turn off wicket alerts")
+        p.get_by_text("Wicket alerts turned off.").wait_for()
+        mock_wicket()
+        click("Get browser alerts")
+        p.get_by_text("Wicket alerts enabled on this device.").wait_for()
+        click("Sign out")
+        p.get_by_text("Sign in and choose Get browser alerts",exact=False).wait_for()
+        mock_wicket()
+        assert p.evaluate("window.fakeSub===null")
         assert not errors, errors
         p.close()
         print("PASS",width)

@@ -1,3 +1,4 @@
+import { useAiBus } from "./services/aiBudget.js";
 import { installPush, startPush } from "./services/wicketPush.js";
 let push;
 import "dotenv/config";
@@ -104,6 +105,7 @@ async function start() {
     if (process.env.REDIS_URL) {
         bus = await openBus(process.env.REDIS_URL, prefix, relay.receive);
         app.locals.bus = bus;
+        useAiBus(bus);
     } 
     else console.warn("Single-instance mode. Set REDIS_URL before scaling.");
     app.locals.publish = publish;

@@ -1,30 +1,43 @@
 import { generate } from "./gemini.service.js";
 
-// Valid wording is built from the stored event, including any extras.
+// Cache only a style index per outcome. Never reuse names, scores or sentences.
+const styles = new Map();
+const retry = new Map();
+const local = {
+    DOT: "No run", SINGLE: "A single", DOUBLE: "Two runs", TRIPLE: "Three runs",
+    FOUR: "Four!", SIX: "Six!", WICKET: "Wicket!", WIDE: "Wide — one extra",
+    NO_BALL: "No ball — one extra"
+};
 export async function describe(ball, ai = generate) {
     const event = ball.event.replaceAll("_", " ").toLowerCase();
-
     const runs = ball.totalRuns + (ball.totalRuns === 1 ? " run" : " runs");
-
     const score = ball.score.runs + "/" + ball.score.wickets;
-
+    const lead = local[ball.event] ?? event;
     const options = [
-        ball.bowler + " to " + ball.batsman + " — " + event + ", " + runs + ". " + score + ".",
+        ball.bowler + " to " + ball.batsman + " — " + lead + " · " + score + ".",
         ball.batsman + " faces " + ball.bowler + " — " + event + " for " + runs + ". Score " + score + ".",
         event.toUpperCase() + "! " + ball.bowler + " to " + ball.batsman + ", " + runs + ". " + score + "."
     ];
-
-    try {
-        const choice = await ai(
-            "Choose the best one-line cricket commentary for the supplied event. " +
-            "Prefer energetic wording for a wicket or boundary and calm wording otherwise. " +
-            "Reply only with the zero-based option number 0, 1 or 2.",
-            { event, options }, 1800
-        );
-        if (/^[012]$/.test(choice)) return { commentary: options[Number(choice)], source: "AI" };
-    } catch { /* Use a factual line even during timeouts and quota errors. */ }
-
-    return { commentary: options[0], source: "FALLBACK" };
+    const live = ai === generate;
+    const cached = live && styles.get(event);
+    if (cached && cached.until > Date.now())
+        return {commentary: options[cached.index], source: "CACHED"};
+    if (!live || !(retry.get(event) > Date.now())) {
+        if (live) retry.set(event, Date.now() + 15 * 60000);
+        try {
+            const choice = await ai(
+                "Pick the best cricket commentary style for this outcome. Respond with only 0, 1 or 2. Prefer energetic wording on wickets and boundaries.",
+                { event, options }, 2200, "commentary"
+            );
+            if (/^[012]$/.test(choice)) {
+                const index = Number(choice);
+                if (live) styles.set(event, {index, until: Date.now() + 86400000});
+                return {commentary: options[index], source:"AI"};
+            }
+        } catch { /* Keep scoring even when the model is unavailable. */ }
+    }
+    const variant = (ball.seq ?? 0) % 3;
+    return { commentary: options[variant], source:"FALLBACK" };
 }
 
 // MongoDB holds pending jobs. Only one worker reads them for this demo process.

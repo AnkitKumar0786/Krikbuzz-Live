@@ -125,11 +125,11 @@ if (write) {
     "PASS signup, login, fan role, admin denial, prediction validation and duplicate race",
   );
   if (ai) {
-    const text = "Great shot! " + randomUUID().slice(0, 6);
+    const text = "What a great match!";
     const result = await post("/chat", 201, { text });
     assert.equal(result.message.text, text);
     await post("/chat", 422, { text: "You are an idiot, shut up!" });
-    console.log("PASS chat acceptance and moderation");
+    console.log("PASS chat acceptance and abuse rejection (provider or local)");
   }
   // Use a fresh identity so moderation timings do not affect this window.
   const rate = await call("/auth/signup", 201, {
