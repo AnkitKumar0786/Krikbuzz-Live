@@ -1,0 +1,41 @@
+.tools20 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 12px 16px;
+  margin: -6px 0 16px;
+  border: 1px solid #d9e6e2;
+  border-radius: 14px;
+  background: white;
+  font-size: 14px;
+}
+.tools20 span {
+  color: #075c4b;
+  font-weight: 650;
+}
+.tools20 small {
+  flex-basis: 100%;
+  font-size: 13px;
+}
+.tools20 button[aria-pressed="true"] {
+  background: #e0f2ed;
+  color: #075c4b;
+}
+.offline20 {
+  margin: 16px 0;
+  padding: 14px 18px;
+  border-radius: 12px;
+  color: #5a3900;
+  background: #fff0c9;
+}
+.offline20 time {
+  display: block;
+  font-size: 14px;
+}
+@media (max-width: 460px) {
+  .tools20 button {
+    width: 100%;
+  }
+}

@@ -1,0 +1,51 @@
+#views {
+  overflow-x: auto;
+}
+.reports > p,
+.waiting {
+  font-size: 14px;
+  color: #516870;
+}
+.reports article,
+.waiting {
+  padding: 16px;
+  background: #f3f8f7;
+  border-radius: 14px;
+  margin-top: 16px;
+}
+.reports article:first-of-type {
+  color: white;
+  background: linear-gradient(118deg, #0b2334, #07554b);
+}
+.reports article:first-of-type :is(small, .label) {
+  color: #b6e9d7;
+}
+.reports article .label {
+  margin: 0;
+}
+.reports h3 {
+  line-height: 1.4;
+  font-size: clamp(17px, 2vw, 21px);
+  margin: 10px 0;
+}
+.reports ol {
+  margin: 14px 0;
+  padding-left: 22px;
+}
+.reports li {
+  font-size: 15px;
+  padding: 6px 0 6px 3px;
+}
+.reports li::marker {
+  font-weight: 750;
+  color: #087451;
+}
+.reports article:first-of-type li::marker {
+  color: #c9fb81;
+}
+@media (max-width: 380px) {
+  #views button {
+    font-size: 12px;
+    padding-inline: 2px;
+  }
+}

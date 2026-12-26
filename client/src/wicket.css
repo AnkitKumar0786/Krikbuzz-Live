@@ -1,0 +1,31 @@
+.wicket-banner {
+  position: fixed;
+  inset: auto max(12px, calc((100vw - 1080px) / 2))
+    calc(16px + env(safe-area-inset-bottom)) auto;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+  width: min(365px, calc(100% - 24px));
+  background: #0b2532;
+  color: #fff;
+  box-shadow: 0 8px 26px #071e3350;
+  border-radius: 14px;
+  padding: 14px 12px 14px 18px;
+  border-left: 5px solid #ff937e;
+  font-size: 14px;
+}
+.wicket-banner strong {
+  color: #ffc6b7;
+  font-size: 18px;
+}
+.wicket-banner small {
+  color: #b2dfd7;
+}
+.wicket-banner button {
+  background: #ffffff17;
+  font-size: 21px;
+  min-width: 44px;
+  padding: 4px;
+}
